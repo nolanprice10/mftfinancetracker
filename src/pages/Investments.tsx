@@ -387,35 +387,17 @@ const Investments = () => {
   };
 
   const fetchYahooChart = async (ticker: string, range: string, interval: string) => {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Yahoo response ${response.status}`);
+    // Browsers can't call Yahoo directly (no CORS), so quotes go through the edge function.
+    const { data, error } = await supabase.functions.invoke("fetch-stock-price", {
+      body: { ticker, range, interval },
+    });
+    if (error || !data?.success) {
+      throw new Error(data?.error || error?.message || "Price not found");
     }
-    const data = await response.json();
-    const result = data?.chart?.result?.[0];
-    const meta = result?.meta;
-    if (!result || !meta?.regularMarketPrice) {
-      throw new Error("Price not found");
-    }
-
-    const price = Number(meta.regularMarketPrice);
-    const previousClose = meta.chartPreviousClose;
-    const change24h = previousClose ? ((price - previousClose) / previousClose) * 100 : 0;
-    const timestamps = result.timestamp || [];
-    const prices = result.indicators?.quote?.[0]?.close || [];
-    const history = timestamps
-      .map((ts: number, idx: number) => ({
-        date: new Date(ts * 1000).toISOString(),
-        price: prices[idx] != null ? Number(prices[idx].toFixed(2)) : null,
-      }))
-      .filter((point: { price: number | null }) => point.price !== null)
-      .sort((a: { date: string }, b: { date: string }) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
     return {
-      price: Number(price.toFixed(2)),
-      change24h: Number(change24h.toFixed(2)),
-      history,
+      price: Number(data.price),
+      change24h: Number(data.change24h) || 0,
+      history: Array.isArray(data.history) ? data.history : [],
     };
   };
   
@@ -1636,6 +1618,7 @@ const Investments = () => {
                   onSubmit={handleSubmit}
                   buttonText="Add Investment"
                   submitting={submitting}
+                  formMode="add"
                 />
               </DialogContent>
             </Dialog>

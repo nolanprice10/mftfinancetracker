@@ -5,15 +5,15 @@
   "homepage": "https://myfinancetracker.us.com",
   "type": "module",
   "scripts": {
-    "prebuild": "cp -f index.source.html index.html",
     "dev": "vite",
     "build": "vite build",
-    "postbuild": "cp -f public/404.html dist/404.html && cp -f public/sitemap.xml dist/sitemap.xml && cp -f public/llms.txt dist/llms.txt && cp -f CNAME dist/CNAME",
+    "postbuild": "cp -f dist/index.html dist/404.html && cp -f CNAME dist/CNAME",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
-    "preview": "vite preview",
-    "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist -b gh-pages"
+    "typecheck": "tsc -p tsconfig.app.json --noEmit",
+    "test": "node --test tests/ src/lib/",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -84,7 +84,6 @@
     "eslint": "^9.32.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
-    "gh-pages": "^6.3.0",
     "globals": "^15.15.0",
     "lovable-tagger": "^1.1.11",
     "postcss": "^8.5.6",

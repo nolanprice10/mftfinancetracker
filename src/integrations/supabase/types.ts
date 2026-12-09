@@ -512,7 +512,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      claim_referral: {
+        Args: { p_code: string }
+        Returns: boolean
+      }
+      get_or_create_referral_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
     }
     Enums: {
       account_type: "checking" | "savings" | "brokerage" | "retirement" | "cash"

@@ -2,16 +2,16 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -23,71 +23,52 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Verify environment
-        run: |
-          echo "Checking for environment configuration..."
-          if [ -f .env ]; then
-            echo "✓ .env file found"
-            echo "Contents (without sensitive data):"
-            grep "VITE_SUPABASE_PROJECT_ID" .env || echo "Project ID not found"
-          else
-            echo "⚠️ .env file not found"
-          fi
+      - name: Lint
+        run: npm run lint
 
-      - name: Restore source HTML template for build
-        run: |
-          if [ -f index.source.html ]; then
-            cp index.source.html index.html
-            echo "Restored index.html from index.source.html"
-          else
-            echo "index.source.html is missing; cannot prepare source template"
-            exit 1
-          fi
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Build
-        run: |
-          if [ -f CNAME ]; then
-            echo "Custom domain detected via CNAME; building with root base path"
-            export VITE_APP_BASE_PATH="/"
-          else
-            echo "No CNAME found; building for GitHub Pages project path"
-            export VITE_APP_BASE_PATH="/${{ github.event.repository.name }}/"
-          fi
-          echo "VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH"
-          npm run build
+        run: npm run build
 
       - name: Verify build output
         run: |
-          echo "📦 Build output:"
-          ls -la dist/
-          echo ""
-          echo "📄 Checking for key files:"
-          [ -f dist/index.html ] && echo "✓ index.html exists" || echo "✗ index.html missing"
-          [ -f dist/404.html ] && echo "✓ 404.html exists" || echo "✗ 404.html missing"
-          echo ""
-          echo "📁 Assets folder:"
-          ls -la dist/assets/ 2>/dev/null || echo "No assets folder"
+          test -f dist/index.html
+          test -f dist/CNAME
+          cmp dist/index.html dist/404.html
+          if grep -rEl "service_role|SUPABASE_SERVICE_ROLE|BEGIN (RSA |EC )?PRIVATE KEY" dist; then
+            echo "Secret-looking string in build output"; exit 1
+          fi
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v4
-
-      - name: Upload artifact
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: ./dist
 
   deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
     steps:
       - name: Deploy to GitHub Pages
         id: deployment

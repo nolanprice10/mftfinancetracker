@@ -20,6 +20,7 @@ import { calculatePercentile } from "@/lib/percentile";
 import { getBestTransferRecommendation } from "@/lib/transferRecommendation";
 import { formatDateOnlyForDisplay, formatDateTimeForDisplay, parseDateOnlyString } from "@/lib/date";
 import { computeSpendingLimits } from "@/lib/spendingLimits";
+import { claimPendingReferral } from "@/lib/referrals";
 
 interface Account {
   id: string;
@@ -142,14 +143,11 @@ const Dashboard = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const { data, error } = await supabase
-        .from("user_referral_codes")
-        .select("referral_code")
-        .eq("user_id", user.id)
-        .single();
+      await claimPendingReferral(user);
 
-      if (data?.referral_code) {
-        setReferralCode(data.referral_code);
+      const { data: code } = await supabase.rpc("get_or_create_referral_code");
+      if (code) {
+        setReferralCode(code);
       }
     } catch (error) {
       console.error("Failed to load referral code:", error);

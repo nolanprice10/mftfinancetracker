@@ -107,7 +107,11 @@ async function registerPwaBackgroundFeatures() {
     return;
   }
 
-  const registration = await navigator.serviceWorker.ready;
+  // Background/periodic sync are not in the DOM lib typings yet.
+  const registration = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
+    sync?: { register: (tag: string) => Promise<void> };
+    periodicSync?: { register: (tag: string, options: { minInterval: number }) => Promise<void> };
+  };
 
   if ("sync" in registration) {
     await registration.sync.register(backgroundSyncTag).catch((error) => {
