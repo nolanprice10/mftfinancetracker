@@ -114,14 +114,14 @@ async function registerPwaBackgroundFeatures() {
   };
 
   if ("sync" in registration) {
-    await registration.sync.register(backgroundSyncTag).catch((error) => {
+    await registration.sync?.register(backgroundSyncTag).catch((error) => {
       console.warn("Background sync registration failed:", error);
     });
   }
 
   if ("periodicSync" in registration) {
     await registration.periodicSync
-      .register(periodicSyncTag, { minInterval: 6 * 60 * 60 * 1000 })
+      ?.register(periodicSyncTag, { minInterval: 6 * 60 * 60 * 1000 })
       .catch((error) => {
         console.warn("Periodic background sync registration failed:", error);
       });

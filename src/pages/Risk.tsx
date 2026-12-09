@@ -417,7 +417,7 @@ const Risk = () => {
       });
 
       if (!validationResult.success) {
-        throw new Error(validationResult.error.errors[0].message);
+        throw new Error(validationResult.error.issues[0].message);
       }
 
       const profile = {

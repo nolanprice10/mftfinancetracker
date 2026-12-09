@@ -125,7 +125,7 @@ const Transactions = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 

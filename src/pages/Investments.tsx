@@ -692,7 +692,7 @@ const Investments = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 
@@ -762,7 +762,7 @@ const Investments = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 
@@ -1374,7 +1374,7 @@ const Investments = () => {
     let expectedDrawdown: string;
 
     // Generate volatility-specific recommendations
-    const volRecommendations = [];
+    const volRecommendations: string[] = [];
     if (extremeVolAllocation > 20) {
       volRecommendations.push(`⚠️ ${extremeVolAllocation.toFixed(0)}% in extreme volatility assets (crypto) - very risky`);
     }
