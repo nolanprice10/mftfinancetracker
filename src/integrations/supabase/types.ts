@@ -516,6 +516,10 @@ export type Database = {
         Args: { p_code: string }
         Returns: boolean
       }
+      transfer_between_accounts: {
+        Args: { p_from: string; p_to: string; p_amount: number }
+        Returns: undefined
+      }
       get_or_create_referral_code: {
         Args: Record<PropertyKey, never>
         Returns: string

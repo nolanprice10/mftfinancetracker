@@ -3,7 +3,7 @@
 --    SECURITY DEFINER balance/goal triggers only touch rows of the same user.
 -- 2. Referral rewards can no longer be self-granted from the client; referrals are
 --    claimed through claim_referral(), referral codes through get_or_create_referral_code().
--- 3. Every SECURITY DEFINER function pins search_path.
+-- 3. Atomic account-to-account transfers. Every SECURITY DEFINER function pins search_path.
 
 -- ---------------------------------------------------------------------------
 -- 1. Ownership checks on foreign keys
@@ -289,3 +289,47 @@ GRANT EXECUTE ON FUNCTION public.claim_referral(text) TO authenticated;
 -- Trigger functions are never called directly.
 REVOKE EXECUTE ON FUNCTION public.handle_completed_referral() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.check_and_complete_referral() FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3. Atomic transfer between two of the caller's accounts
+-- ---------------------------------------------------------------------------
+-- The client used to write two absolute balances in separate requests: a failure in
+-- between lost money, and concurrent edits overwrote each other.
+CREATE OR REPLACE FUNCTION public.transfer_between_accounts(p_from uuid, p_to uuid, p_amount numeric)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_from_balance numeric;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'not authenticated' USING ERRCODE = '42501';
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 OR p_amount > 999999999 THEN
+    RAISE EXCEPTION 'Transfer amount must be positive' USING ERRCODE = '22023';
+  END IF;
+  IF p_from = p_to THEN
+    RAISE EXCEPTION 'Choose two different accounts' USING ERRCODE = '22023';
+  END IF;
+
+  -- Lock both rows in a fixed order to avoid deadlocks between opposite transfers.
+  PERFORM 1 FROM accounts WHERE id IN (p_from, p_to) AND user_id = v_user ORDER BY id FOR UPDATE;
+
+  SELECT balance INTO v_from_balance FROM accounts WHERE id = p_from AND user_id = v_user;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM accounts WHERE id = p_to AND user_id = v_user) THEN
+    RAISE EXCEPTION 'Account not found' USING ERRCODE = '42501';
+  END IF;
+  IF v_from_balance < p_amount THEN
+    RAISE EXCEPTION 'Insufficient funds in source account' USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE accounts SET balance = balance - p_amount WHERE id = p_from AND user_id = v_user;
+  UPDATE accounts SET balance = balance + p_amount WHERE id = p_to AND user_id = v_user;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.transfer_between_accounts(uuid, uuid, numeric) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.transfer_between_accounts(uuid, uuid, numeric) TO authenticated;

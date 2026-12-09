@@ -59,6 +59,8 @@ export const investmentSchema = z.object({
 export const accountSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100, "Name must be less than 100 characters"),
   balance: z.number()
+    .finite("Invalid balance")
+    .min(-999999999, "Balance is too small")
     .max(999999999, "Balance is too large")
     .refine(val => !isNaN(val), "Invalid balance"),
   type: z.enum(['checking', 'savings', 'brokerage', 'retirement', 'cash']),

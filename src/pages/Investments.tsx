@@ -423,12 +423,15 @@ const Investments = () => {
   const priceFetchRateLimiter = useMemo(() => createInMemoryRateLimiter(8, 15000), []);
   const refreshRateLimiter = useMemo(() => createInMemoryRateLimiter(2, 10000), []);
 
+  // The interval below is created once; it calls the latest refreshPrices through this ref so it
+  // sees current holdings instead of the empty list from the first render.
+  const refreshPricesRef = useRef<() => Promise<void>>();
+
   useEffect(() => {
     fetchInvestments();
     fetchUserAge();
-    // Auto-refresh prices every 60 seconds for real-time updates (reduced from 5s for API rate limits)
     const interval = setInterval(() => {
-      refreshPrices();
+      if (!document.hidden) refreshPricesRef.current?.();
     }, 60000);
     return () => clearInterval(interval);
   }, []);
@@ -584,6 +587,8 @@ const Investments = () => {
     await Promise.all(promises);
     setRefreshing(false);
   };
+
+  refreshPricesRef.current = refreshPrices;
 
   // Handle input changes without losing focus
   const handleInputChange = (field: keyof typeof formData, value: string) => {

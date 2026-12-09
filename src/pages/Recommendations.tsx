@@ -439,16 +439,8 @@ const Recommendations = () => {
         return daysAgo <= 90;
       });
 
-      const isIncomeLikeTransaction = (tx: any) => {
-        const normalizedType = String(tx.type || "").toLowerCase().trim();
-        if (normalizedType === "income") return true;
-        if (normalizedType === "transfer") {
-          const categoryText = String(tx.category || "").toLowerCase().trim();
-          const looksOutgoingTransfer = /(transfer out|outgoing|withdraw|withdrawal|payment|debit|sent)/.test(categoryText);
-          return !looksOutgoingTransfer;
-        }
-        return false;
-      };
+      // Transfers between the user's own accounts are not income.
+      const isIncomeLikeTransaction = (tx: any) => String(tx.type || "").toLowerCase().trim() === "income";
 
       const monthlyIncome = monthlyTransactions.filter(isIncomeLikeTransaction).reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
       const monthlyExpenses = monthlyTransactions.filter(t => t.type === "expense").reduce((sum, t) => sum + Number(t.amount), 0);
