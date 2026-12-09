@@ -1539,7 +1539,7 @@ const Investments = () => {
     <Layout>
       <SEO 
         title="Investment Portfolio"
-        description="Track your investment portfolio with institutional-grade analytics. Monitor stocks, bonds, ETFs, and retirement accounts with real-time performance metrics and projections."
+        description="Track stocks, ETFs, crypto and retirement accounts, with prices from Yahoo Finance and growth projections."
         canonicalUrl="/investments"
       />
       <div className="p-8 space-y-6 animate-luxe-fade-in">

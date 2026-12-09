@@ -15,7 +15,7 @@ const NotFound = () => {
     <>
       <SEO 
         title="Page Not Found"
-        description="The page you are looking for could not be found. Return to MyFinanceTracker to continue managing your wealth with institutional-grade analytics."
+        description="The page you are looking for could not be found. Return to MyFinanceTracker."
         canonicalUrl="/404"
         noIndex
       />

@@ -291,7 +291,7 @@ const InvestmentCalculator = () => {
 
             <div className="text-center pt-4 space-y-3">
               <p className="text-sm text-muted-foreground">
-                💡 Want to track this in real-time and get personalized recommendations?
+                Want to track your real accounts and goals?
               </p>
               <Button 
                 onClick={() => {

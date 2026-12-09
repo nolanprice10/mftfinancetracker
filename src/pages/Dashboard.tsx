@@ -560,7 +560,7 @@ const Dashboard = () => {
     <Layout>
       <SEO 
         title="Dashboard"
-        description="View your financial dashboard with real-time portfolio tracking, goal progress, and institutional-grade analytics. Monitor your wealth at a glance."
+        description="Your accounts, goal forecasts and spending limits in one place."
         canonicalUrl="/dashboard"
       />
       <OnboardingDialog open={showOnboarding} onOpenChange={setShowOnboarding} />
