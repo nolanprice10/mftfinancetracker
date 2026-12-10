@@ -11,7 +11,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "test": "node --test tests/ src/lib/",
+    "test": "node --test \"tests/*.test.*\" \"src/lib/*.test.*\"",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "preview": "vite preview"
   },

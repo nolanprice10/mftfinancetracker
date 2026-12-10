@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Wallet } from "lucide-react";
 import { SEO } from "@/components/SEO";
+import { OAUTH_PROVIDERS, enabledProviders, oauthErrorFromUrl, type OAuthProviderId } from "@/lib/oauth";
 
 const buildAppRedirectUrl = (path: string) => {
   const basePath = import.meta.env.BASE_URL || "/";
@@ -33,6 +34,40 @@ const Auth = () => {
     () => typeof window !== "undefined" && window.location.hash.includes("type=recovery"),
   );
   const [newPassword, setNewPassword] = useState("");
+  const [oauthProviders, setOauthProviders] = useState<(typeof OAUTH_PROVIDERS)[number][]>([]);
+  const [oauthLoading, setOauthLoading] = useState<OAuthProviderId | null>(null);
+
+  useEffect(() => {
+    const oauthError = oauthErrorFromUrl(window.location.search, window.location.hash);
+    if (oauthError) {
+      toast.error(`Sign-in didn't finish: ${oauthError}`);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+
+    // Only show buttons for providers switched on in Supabase, so none leads to an error page.
+    const url = import.meta.env.VITE_SUPABASE_URL;
+    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key) return;
+    fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((settings) => setOauthProviders(enabledProviders(settings)))
+      .catch(() => setOauthProviders([]));
+  }, []);
+
+  const handleOAuth = async (provider: OAuthProviderId) => {
+    setOauthLoading(provider);
+    // Back to /auth (not /dashboard) so a cancelled or failed login can show its error here.
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: buildAppRedirectUrl("auth") },
+    });
+    if (error) {
+      toast.error(error.message || "Could not start sign-in");
+      setOauthLoading(null);
+    }
+    // On success the browser leaves for the provider; the ?ref= code stays in localStorage
+    // and is claimed on the dashboard (claimPendingReferral).
+  };
 
   useEffect(() => {
     // Check for referral code in URL
@@ -371,6 +406,27 @@ const Auth = () => {
               </form>
             </TabsContent>
           </Tabs>
+          )}
+          {!recoveringPassword && oauthProviders.length > 0 && (
+            <div className="mt-6 space-y-3">
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                or continue with
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              {oauthProviders.map((p) => (
+                <Button
+                  key={p.id}
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={oauthLoading !== null}
+                  onClick={() => handleOAuth(p.id)}
+                >
+                  {oauthLoading === p.id ? `Opening ${p.label}…` : `Continue with ${p.label}`}
+                </Button>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>

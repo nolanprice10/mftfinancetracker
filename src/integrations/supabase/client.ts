@@ -39,6 +39,7 @@ function createFallbackSupabaseClient() {
     getUser: async () => ({ data: { user: null }, error: null }),
     signUp: async () => ({ data: { user: null, session: null }, error: null }),
     signInWithPassword: async () => ({ data: { user: null, session: null }, error: null }),
+    signInWithOAuth: async () => ({ data: { provider: null, url: null }, error: new Error("Sign-in is not configured") }),
     resetPasswordForEmail: async () => ({ data: null, error: null }),
     updateUser: async () => ({ data: { user: null }, error: null }),
     signOut: async () => ({ error: null }),
