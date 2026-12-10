@@ -106,48 +106,11 @@ const Settings = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      // Get or create unique referral code for this user from user_referral_codes table
-      const { data: codeData } = await supabase
-        .from("user_referral_codes")
-        .select("referral_code")
-        .eq("user_id", user.id)
-        .single();
-
-      if (codeData) {
-        setReferralCode(codeData.referral_code);
-      } else {
-        // Generate unique referral code (8 character alphanumeric)
-        let code = '';
-        let isUnique = false;
-        
-        while (!isUnique) {
-          code = Math.random().toString(36).substring(2, 10).toUpperCase();
-          
-          // Check if code already exists
-          const { data: existingCode } = await supabase
-            .from("user_referral_codes")
-            .select("id")
-            .eq("referral_code", code)
-            .limit(1);
-          
-          if (!existingCode || existingCode.length === 0) {
-            isUnique = true;
-          }
-        }
-        
-        // Create the user's unique referral code
-        const { error: insertError } = await supabase
-          .from("user_referral_codes")
-          .insert({ 
-            user_id: user.id, 
-            referral_code: code
-          });
-        
-        if (!insertError) {
-          setReferralCode(code);
-        } else {
-          console.error("Error creating referral code:", insertError);
-        }
+      const { data: code, error: codeError } = await supabase.rpc("get_or_create_referral_code");
+      if (codeError) {
+        console.error("Error loading referral code:", codeError);
+      } else if (code) {
+        setReferralCode(code);
       }
 
       // Count completed referrals

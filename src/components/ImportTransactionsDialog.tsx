@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import Papa from "papaparse";
-import * as XLSX from "xlsx";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -57,11 +56,6 @@ function cleanAmount(value: unknown): number | null {
 
 function asIsoDate(value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "number") {
-    const parsed = XLSX.SSF.parse_date_code(value);
-    if (!parsed) return null;
-    return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
-  }
 
   const raw = String(value).trim();
   if (!raw) return null;
@@ -88,7 +82,7 @@ function toGoogleSheetCsvUrl(rawUrl: string): string | null {
   try {
     const url = new URL(rawUrl.trim());
 
-    if (!url.hostname.includes("docs.google.com")) return null;
+    if (url.protocol !== "https:" || url.hostname !== "docs.google.com") return null;
     if (url.pathname.includes("/pub")) {
       url.searchParams.set("output", "csv");
       return url.toString();
@@ -123,15 +117,8 @@ function getFieldValue(row: ParsedRow, aliases: readonly string[]): unknown {
 async function parseFileRows(file: File): Promise<ParsedRow[]> {
   const lowerName = file.name.toLowerCase();
   if (lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) {
-    const data = await file.arrayBuffer();
-    const workbook = XLSX.read(data, { type: "array" });
-    const firstSheetName = workbook.SheetNames[0];
-    if (!firstSheetName) return [];
-
-    return XLSX.utils.sheet_to_json<ParsedRow>(workbook.Sheets[firstSheetName], {
-      defval: "",
-      raw: true,
-    });
+    // Spreadsheet parsing libraries carry unpatched advisories; CSV is the safe, universal export.
+    throw new Error("Excel files aren't supported. In Excel choose File > Save As > CSV, then import the .csv file.");
   }
 
   const text = await file.text();
@@ -247,7 +234,7 @@ export function ImportTransactionsDialog({ accounts, onSuccess }: ImportTransact
 
         const result = transactionSchema.safeParse(schemaInput);
         if (!result.success) {
-          errors.push(`Row ${index + 2}: ${result.error.errors[0].message}`);
+          errors.push(`Row ${index + 2}: ${result.error.issues[0].message}`);
           return;
         }
 
@@ -305,7 +292,7 @@ export function ImportTransactionsDialog({ accounts, onSuccess }: ImportTransact
         <DialogHeader>
           <DialogTitle>Import Transactions</DialogTitle>
           <DialogDescription>
-            Import from CSV, Excel (.xlsx/.xls), or a public Google Sheets link.
+            Import from a CSV file (Excel and Numbers can save as CSV) or a public Google Sheets link.
           </DialogDescription>
         </DialogHeader>
 
@@ -317,7 +304,7 @@ export function ImportTransactionsDialog({ accounts, onSuccess }: ImportTransact
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="file">CSV or Excel file</SelectItem>
+                <SelectItem value="file">CSV file</SelectItem>
                 <SelectItem value="google-sheet">Google Sheets URL</SelectItem>
               </SelectContent>
             </Select>
@@ -328,7 +315,7 @@ export function ImportTransactionsDialog({ accounts, onSuccess }: ImportTransact
               <Label>File</Label>
               <Input
                 type="file"
-                accept=".csv,.tsv,.txt,.xlsx,.xls"
+                accept=".csv,.tsv,.txt"
                 onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
               />
             </div>

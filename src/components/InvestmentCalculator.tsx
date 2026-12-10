@@ -67,7 +67,7 @@ const InvestmentCalculator = () => {
     ? `By age ${targetAge}, I could have ${formatCurrency(result)} using compound interest! Calculate yours at MyFinanceTracker 📈`
     : '';
   
-  const shareUrl = 'https://myfinancetracker.app';
+  const shareUrl = 'https://myfinancetracker.us.com';
 
   const handleShare = (platform: string) => {
     const encodedText = encodeURIComponent(shareText);
@@ -291,7 +291,7 @@ const InvestmentCalculator = () => {
 
             <div className="text-center pt-4 space-y-3">
               <p className="text-sm text-muted-foreground">
-                💡 Want to track this in real-time and get personalized recommendations?
+                Want to track your real accounts and goals?
               </p>
               <Button 
                 onClick={() => {

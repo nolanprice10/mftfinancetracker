@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import Layout from "@/components/Layout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,15 +11,22 @@ import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
 import { OnboardingDialog } from "@/components/OnboardingDialog";
-import { ProbabilityShareCard } from "@/components/ProbabilityShareCard";
 import { useRewards } from "@/hooks/useRewards";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { calculateGoalProbability, getProbabilityTextClass, getProbabilityBgClass } from "@/lib/probability";
-import { calculatePercentile } from "@/lib/percentile";
+import {
+  calculateGoalProbability,
+  getProbabilityTextClass,
+  getProbabilityBgClass,
+  monthsUntil,
+  simulateGoals,
+  splitSavingsShares,
+  trailingMonthlyAverage,
+} from "@/lib/probability";
 import { getBestTransferRecommendation } from "@/lib/transferRecommendation";
 import { formatDateOnlyForDisplay, formatDateTimeForDisplay, parseDateOnlyString } from "@/lib/date";
 import { computeSpendingLimits } from "@/lib/spendingLimits";
+import { claimPendingReferral } from "@/lib/referrals";
 
 interface Account {
   id: string;
@@ -142,14 +149,11 @@ const Dashboard = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
-      const { data, error } = await supabase
-        .from("user_referral_codes")
-        .select("referral_code")
-        .eq("user_id", user.id)
-        .single();
+      await claimPendingReferral(user);
 
-      if (data?.referral_code) {
-        setReferralCode(data.referral_code);
+      const { data: code } = await supabase.rpc("get_or_create_referral_code");
+      if (code) {
+        setReferralCode(code);
       }
     } catch (error) {
       console.error("Failed to load referral code:", error);
@@ -256,34 +260,11 @@ const Dashboard = () => {
   const snapshotMonthDate = transactionsForSnapshot[0]?.parsedDate ?? today;
   const snapshotMonthLabel = snapshotMonthDate.toLocaleString(undefined, { month: "long", year: "numeric" });
 
-  // Convert mixed transaction labels to cash flow direction.
-  // Ambiguous transfers default to income so imported cash-in rows are not dropped.
+  // Transfers move money between the user's own accounts, so they are neither income nor spending.
   const getCashFlowType = (tx: Transaction): "income" | "expense" | null => {
     const normalizedType = String(tx.type || "").toLowerCase().trim();
-    const categoryText = String(tx.category || "").toLowerCase().trim();
-    const numericAmount = Number(tx.amount) || 0;
-
     if (normalizedType === "income") return "income";
     if (normalizedType === "expense") return "expense";
-
-    if (normalizedType === "transfer") {
-      const looksOutgoingTransfer = /(transfer out|outgoing|withdraw|withdrawal|payment to|debit|sent to|transfer to)/.test(categoryText);
-      const looksIncomingTransfer = /(transfer in|incoming|deposit|credit|received from|transfer from)/.test(categoryText);
-
-      if (looksIncomingTransfer && !looksOutgoingTransfer) return "income";
-      if (looksOutgoingTransfer && !looksIncomingTransfer) return "expense";
-
-      if (looksIncomingTransfer && looksOutgoingTransfer) {
-        // Phrases like "transfer from A to B" are typically incoming for the destination account view.
-        return "income";
-      }
-
-      return "income";
-    }
-
-    if (numericAmount > 0) return "income";
-    if (numericAmount < 0) return "expense";
-
     return null;
   };
 
@@ -297,41 +278,48 @@ const Dashboard = () => {
 
   const monthlyNet = monthlyIncome - monthlyExpenses;
 
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
+  // Forecast inputs use the recent monthly average, not month-to-date totals.
+  const cashFlowEntries = (kind: "income" | "expense") =>
+    transactionsWithParsedDate
+      .filter(({ transaction }) => getCashFlowType(transaction) === kind)
+      .map(({ transaction, parsedDate }) => ({ date: parsedDate, amount: Number(transaction.amount) || 0 }));
+  const forecastIncome = trailingMonthlyAverage(cashFlowEntries("income"), today);
+  const forecastSpending = trailingMonthlyAverage(cashFlowEntries("expense"), today);
+  const todayKey = today.toDateString();
 
-  const goalAnalyses = goals.map((goal) => {
-    const endDate = new Date(goal.end_date);
-    endDate.setHours(0, 0, 0, 0);
-    const monthsToGoal = Math.max(
-      1,
-      Math.ceil((new Date(goal.end_date).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24 * 30))
-    );
-    const targetAmount = Number(goal.target_amount) || 0;
-    const currentAmount = Number(goal.current_amount) || 0;
-    const progress = targetAmount > 0 ? (currentAmount / targetAmount) * 100 : 0;
-    const isExpired = endDate < now && progress < 100;
-    const remainingAmount = Math.max(0, targetAmount - currentAmount);
+  // Memoized: the simulation is the heaviest work on this page and must not rerun on every render.
+  const goalAnalyses = useMemo(() => {
+    const base = goals.map((goal) => {
+      const endDate = parseDateOnlyString(String(goal.end_date || "")) ?? new Date(goal.end_date);
+      const targetAmount = Number(goal.target_amount) || 0;
+      const currentAmount = Number(goal.current_amount) || 0;
+      const progress = targetAmount > 0 ? (currentAmount / targetAmount) * 100 : 0;
+      const isExpired = endDate < today && progress < 100;
+      const monthsToGoal = monthsUntil(endDate, today);
+      const remainingAmount = Math.max(0, targetAmount - currentAmount);
+      return { goal, monthsToGoal, targetAmount, currentAmount, progress, isExpired, remainingAmount };
+    });
 
-    return {
-      goal,
-      monthsToGoal,
-      targetAmount,
-      currentAmount,
-      progress,
-      isExpired,
-      remainingAmount,
-      probabilityResult: isExpired
+    // Monthly savings are shared between active goals in proportion to what each still needs per month.
+    const active = base.filter((analysis) => !analysis.isExpired);
+    const shares = splitSavingsShares(active.map((analysis) => analysis.remainingAmount / analysis.monthsToGoal));
+    const shareById = new Map(active.map((analysis, i) => [analysis.goal.id, shares[i]]));
+
+    return base.map((analysis) => ({
+      ...analysis,
+      savingsShare: shareById.get(analysis.goal.id) ?? 0,
+      probabilityResult: analysis.isExpired
         ? null
         : calculateGoalProbability({
-            monthlyIncome: monthlyIncome || 0,
-            monthlySpending: monthlyExpenses || 0,
-            currentSavings: currentAmount,
-            goalAmount: targetAmount,
-            monthsToGoal,
+            monthlyIncome: forecastIncome,
+            monthlySpending: forecastSpending,
+            currentSavings: analysis.currentAmount,
+            goalAmount: analysis.targetAmount,
+            monthsToGoal: analysis.monthsToGoal,
+            savingsShare: shareById.get(analysis.goal.id) ?? 0,
           }),
-    };
-  });
+    }));
+  }, [goals, forecastIncome, forecastSpending, todayKey]);
 
   const hasMultipleGoals = goals.length > 1;
   const selectedAnalyses = goalView === "all"
@@ -348,20 +336,27 @@ const Dashboard = () => {
   const selectedExpiredCount = selectedAnalyses.filter((analysis) => analysis.isExpired).length;
 
   const selectedActiveAnalyses = selectedAnalyses.filter((analysis) => !analysis.isExpired);
+  const allGoalsProbability = useMemo(() => {
+    const active = goalAnalyses.filter((analysis) => !analysis.isExpired);
+    if (active.length < 2) return null;
+    // One joint simulation, so shared income shocks hit every goal in the same trial.
+    return simulateGoals(
+      active.map((analysis) => ({
+        currentSavings: analysis.currentAmount,
+        goalAmount: analysis.targetAmount,
+        monthsToGoal: analysis.monthsToGoal,
+        savingsShare: analysis.savingsShare,
+      })),
+      forecastIncome,
+      forecastSpending,
+    ).allGoals;
+  }, [goalAnalyses, forecastIncome, forecastSpending]);
+
   let selectedProbability: number | null = null;
   if (selectedActiveAnalyses.length > 0) {
-    if (isAllGoalsView) {
-      selectedProbability = selectedActiveAnalyses.reduce((combined, analysis) => {
-        const p = analysis.probabilityResult?.probability ?? 0;
-        return combined * (p / 100);
-      }, 1) * 100;
-    } else {
-      selectedProbability = selectedActiveAnalyses[0].probabilityResult?.probability ?? null;
-    }
-  }
-
-  if (selectedProbability !== null) {
-    selectedProbability = Math.min(98, Math.max(2, selectedProbability));
+    selectedProbability = isAllGoalsView && allGoalsProbability !== null
+      ? Math.round(allGoalsProbability)
+      : selectedActiveAnalyses[0].probabilityResult?.probability ?? null;
   }
 
   let monthsToGoalForPrimary = 1;
@@ -379,7 +374,7 @@ const Dashboard = () => {
       return sum + (analysis.remainingAmount / analysis.monthsToGoal);
     }, 0);
 
-    cashAvailableForGoal = Math.max(0, monthlyNet);
+    cashAvailableForGoal = Math.max(0, forecastIncome - forecastSpending);
     additionalMonthlyAllocationNeeded = Math.max(0, requiredMonthlyAllocation - cashAvailableForGoal);
     allocationCoveragePercent = requiredMonthlyAllocation > 0
       ? Math.min(100, (cashAvailableForGoal / requiredMonthlyAllocation) * 100)
@@ -391,8 +386,8 @@ const Dashboard = () => {
     ? getBestTransferRecommendation({
         accounts,
         goals: allActiveAnalyses.map((analysis) => analysis.goal),
-        monthlyIncome,
-        monthlyExpenses,
+        monthlyIncome: forecastIncome,
+        monthlyExpenses: forecastSpending,
       })
     : null;
 
@@ -411,8 +406,8 @@ const Dashboard = () => {
     ? Math.min(1, Math.max(0, totalGoalCurrent / totalGoalTarget))
     : 1;
 
-  const goalPressureRatio = monthlyIncome > 0
-    ? allGoalsMonthlyRequirement / Math.max(1, monthlyIncome)
+  const goalPressureRatio = forecastIncome > 0
+    ? allGoalsMonthlyRequirement / Math.max(1, forecastIncome)
     : (allGoalsMonthlyRequirement > 0 ? 1 : 0);
 
   const balanceCoverageRatio = totalGoalRemaining > 0
@@ -435,7 +430,7 @@ const Dashboard = () => {
     combinedFloorApplied,
     strictCombinedSpendingLimit,
   } = computeSpendingLimits({
-    monthlyIncome,
+    monthlyIncome: forecastIncome,
     monthlyExpenses,
     allGoalsMonthlyRequirement,
     overallGoalProgress,
@@ -565,7 +560,7 @@ const Dashboard = () => {
     <Layout>
       <SEO 
         title="Dashboard"
-        description="View your financial dashboard with real-time portfolio tracking, goal progress, and institutional-grade analytics. Monitor your wealth at a glance."
+        description="Your accounts, goal forecasts and spending limits in one place."
         canonicalUrl="/dashboard"
       />
       <OnboardingDialog open={showOnboarding} onOpenChange={setShowOnboarding} />

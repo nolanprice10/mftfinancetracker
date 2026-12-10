@@ -98,7 +98,7 @@ export const OnboardingDialog = ({ open, onOpenChange }: OnboardingDialogProps) 
           </div>
           <DialogTitle className="text-2xl text-center">Will you hit your goal?</DialogTitle>
           <DialogDescription className="text-center">
-            Get certainty in 30 seconds. No guessing, no advice—just numbers.
+            Three answers give your first forecast: the chance you reach this goal by its date.
           </DialogDescription>
         </DialogHeader>
 

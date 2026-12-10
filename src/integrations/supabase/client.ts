@@ -6,14 +6,6 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
-// Debug logging for production
-if (import.meta.env.MODE === 'production') {
-  console.log('🔧 Environment mode:', import.meta.env.MODE);
-  console.log('🔧 Base URL:', import.meta.env.BASE_URL);
-  console.log('🔧 Supabase URL configured:', !!SUPABASE_URL);
-  console.log('🔧 Supabase key configured:', !!SUPABASE_PUBLISHABLE_KEY);
-}
-
 if (!isSupabaseConfigured) {
   console.warn('Supabase environment variables are missing. Running in offline/demo mode.');
 }
@@ -47,6 +39,7 @@ function createFallbackSupabaseClient() {
     getUser: async () => ({ data: { user: null }, error: null }),
     signUp: async () => ({ data: { user: null, session: null }, error: null }),
     signInWithPassword: async () => ({ data: { user: null, session: null }, error: null }),
+    signInWithOAuth: async () => ({ data: { provider: null, url: null }, error: new Error("Sign-in is not configured") }),
     resetPasswordForEmail: async () => ({ data: null, error: null }),
     updateUser: async () => ({ data: { user: null }, error: null }),
     signOut: async () => ({ error: null }),
@@ -56,6 +49,10 @@ function createFallbackSupabaseClient() {
   return {
     auth,
     from: () => createFallbackQueryBuilder(),
+    rpc: async () => ({ data: null, error: { message: "Supabase is not configured" } }),
+    functions: {
+      invoke: async () => ({ data: null, error: { message: "Supabase is not configured" } }),
+    },
     channel: () => ({
       on: () => ({
         subscribe: async () => ({ error: null }),

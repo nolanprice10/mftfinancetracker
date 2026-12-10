@@ -136,7 +136,7 @@ BEGIN
         VALUES (
           NEW.referrer_id,
           'feature_unlock',
-          'Advanced Analytics + Data Export Unlocked - You've referred 3 friends!',
+          'Advanced Analytics + Data Export Unlocked - You''ve referred 3 friends!',
           NULL -- No expiration
         );
       ELSIF referral_count >= 5 THEN

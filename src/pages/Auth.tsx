@@ -7,15 +7,19 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Wallet, Star, Quote, TrendingUp } from "lucide-react";
+import { Wallet } from "lucide-react";
 import { SEO } from "@/components/SEO";
+import { RECOVERY_FLAG, SITE_URL } from "@/lib/site";
+import { OAUTH_PROVIDERS, enabledProviders, oauthErrorFromUrl, type OAuthProviderId } from "@/lib/oauth";
 
 const buildAppRedirectUrl = (path: string) => {
   const basePath = import.meta.env.BASE_URL || "/";
   const normalizedBasePath = basePath.endsWith("/") ? basePath : `${basePath}/`;
   const normalizedPath = path.replace(/^\/+/, "");
 
-  return new URL(`${normalizedBasePath}${normalizedPath}`, window.location.origin).toString();
+  // Emails and OAuth always return to the real domain, not whichever host sent them.
+  const origin = import.meta.env.DEV ? window.location.origin : SITE_URL;
+  return new URL(`${normalizedBasePath}${normalizedPath}`, origin).toString();
 };
 
 const Auth = () => {
@@ -27,47 +31,46 @@ const Auth = () => {
   const [lastName, setLastName] = useState("");
   const [loading, setLoading] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
-  const [currentTestimonial, setCurrentTestimonial] = useState(0);
   const [referralCode, setReferralCode] = useState<string | null>(null);
 
-  const testimonials = [
-    {
-      name: "Dr. James Patterson",
-      role: "Quantitative Analyst",
-      content: "As a quant professional, I'm impressed by the mathematical rigor. The portfolio analytics use the same institutional-grade algorithms we use on Wall Street.",
-      rating: 5
-    },
-    {
-      name: "Sarah Chen, CFA",
-      role: "Portfolio Manager",
-      content: "Finally, a personal finance app that doesn't dumb down the analytics. The risk metrics and optimization tools are what I'd expect from Bloomberg Terminal.",
-      rating: 5
-    },
-    {
-      name: "Michael Rodriguez",
-      role: "Algorithmic Trader",
-      content: "The compound interest calculator and investment tracking are built on sound quantitative principles. This is what retail finance should look like.",
-      rating: 5
-    },
-    {
-      name: "Emily Thompson, PhD",
-      role: "Financial Engineer",
-      content: "Rare to see Modern Portfolio Theory properly implemented in consumer apps. The Sharpe ratio calculations and correlation analysis are spot-on.",
-      rating: 5
-    },
-    {
-      name: "David Kim",
-      role: "Quantitative Researcher",
-      content: "Clean data visualization with statistical depth. The Monte Carlo simulations for retirement planning actually account for realistic market conditions.",
-      rating: 5
-    },
-    {
-      name: "Jennifer Martinez",
-      role: "Risk Analyst",
-      content: "Sophisticated enough for professionals, accessible enough for everyone. The volatility metrics and drawdown analysis are institutional quality.",
-      rating: 5
+  const [recoveringPassword, setRecoveringPassword] = useState(
+    () => typeof window !== "undefined" && sessionStorage.getItem(RECOVERY_FLAG) === "1",
+  );
+  const [newPassword, setNewPassword] = useState("");
+  const [oauthProviders, setOauthProviders] = useState<(typeof OAUTH_PROVIDERS)[number][]>([]);
+  const [oauthLoading, setOauthLoading] = useState<OAuthProviderId | null>(null);
+
+  useEffect(() => {
+    const oauthError = oauthErrorFromUrl(window.location.search, window.location.hash);
+    if (oauthError) {
+      toast.error(`Sign-in didn't finish: ${oauthError}`);
+      window.history.replaceState(null, "", window.location.pathname);
     }
-  ];
+
+    // Only show buttons for providers switched on in Supabase, so none leads to an error page.
+    const url = import.meta.env.VITE_SUPABASE_URL;
+    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if (!url || !key) return;
+    fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((settings) => setOauthProviders(enabledProviders(settings)))
+      .catch(() => setOauthProviders([]));
+  }, []);
+
+  const handleOAuth = async (provider: OAuthProviderId) => {
+    setOauthLoading(provider);
+    // Back to /auth (not /dashboard) so a cancelled or failed login can show its error here.
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: buildAppRedirectUrl("auth") },
+    });
+    if (error) {
+      toast.error(error.message || "Could not start sign-in");
+      setOauthLoading(null);
+    }
+    // On success the browser leaves for the provider; the ?ref= code stays in localStorage
+    // and is claimed on the dashboard (claimPendingReferral).
+  };
 
   useEffect(() => {
     // Check for referral code in URL
@@ -84,31 +87,28 @@ const Auth = () => {
       }
     }
 
+    // A password-reset link signs the user in; keep them here until they set a new password.
+    const isRecoveryLink = () => sessionStorage.getItem(RECOVERY_FLAG) === "1";
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
-        if (session) {
+        if (event === "PASSWORD_RECOVERY") {
+          setRecoveringPassword(true);
+          return;
+        }
+        if (session && !isRecoveryLink()) {
           navigate("/dashboard");
         }
       }
     );
 
     supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+      if (session && !isRecoveryLink()) {
         navigate("/dashboard");
       }
     });
 
     return () => subscription.unsubscribe();
   }, [navigate, searchParams]);
-
-  // Auto-cycle testimonials
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentTestimonial((prev) => (prev + 1) % testimonials.length);
-    }, 5000); // Change every 5 seconds
-
-    return () => clearInterval(interval);
-  }, [testimonials.length]);
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +121,7 @@ const Auth = () => {
         email,
         password,
         options: {
-          data: { name: fullName },
+          data: referralCode ? { name: fullName, referral_code: referralCode } : { name: fullName },
           emailRedirectTo: buildAppRedirectUrl("dashboard"),
         },
       });
@@ -129,46 +129,11 @@ const Auth = () => {
       if (error) throw error;
       
       if (data.user) {
-        // If there's a referral code, create a referral entry
-        if (referralCode) {
-          try {
-            // First, find the referrer by their referral code
-            const { data: referrerData } = await supabase
-              .from('user_referral_codes')
-              .select('user_id')
-              .eq('referral_code', referralCode)
-              .single();
-            
-            if (referrerData) {
-              // Create a new referral entry
-              const { error: refError } = await supabase
-                .from('referrals')
-                .insert({
-                  referrer_id: referrerData.user_id,
-                  referred_user_id: data.user.id,
-                  referral_code: referralCode,
-                  referred_email: email,
-                  status: 'completed',
-                  completed_at: new Date().toISOString()
-                });
-              
-              if (refError) {
-                console.error('Error creating referral:', refError);
-              } else {
-                console.log('Referral successfully created for code:', referralCode);
-              }
-            } else {
-              console.warn('No referrer found for code:', referralCode);
-            }
-            
-            // Clear stored referral code
-            localStorage.removeItem('referralCode');
-          } catch (refError) {
-            console.error('Failed to process referral:', refError);
-            // Don't fail signup if referral tracking fails
-          }
+        if (!data.session) {
+          // Email confirmation is on: the referral is claimed after the user confirms and lands on the dashboard.
+          toast.success("Check your email to confirm your account, then sign in.");
+          return;
         }
-        
         toast.success("Welcome! Your account has been created.");
         
         // Track signup
@@ -217,6 +182,29 @@ const Auth = () => {
     }
   };
 
+  const handleSetNewPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error("Use at least 8 characters.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      toast.success("Password updated.");
+      sessionStorage.removeItem(RECOVERY_FLAG);
+      setRecoveringPassword(false);
+      setNewPassword("");
+      window.history.replaceState(null, "", window.location.pathname);
+      navigate("/dashboard");
+    } catch (error: any) {
+      toast.error(error.message || "Could not update password. Request a new reset link.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -246,7 +234,7 @@ const Auth = () => {
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden p-4 md:p-8">
       <SEO 
         title="Sign In / Sign Up"
-        description="Create your free account or sign in to access your MyFinanceTracker dashboard. Start tracking your wealth with institutional-grade analytics today."
+        description="Create your free account or sign in to access your MyFinanceTracker dashboard. Track accounts, goals and the chance you reach each goal."
         canonicalUrl="/auth"
       />
       <div className="absolute inset-0 bg-background"></div>
@@ -254,9 +242,9 @@ const Auth = () => {
       <div className="w-full max-w-md space-y-8 relative z-10">
         {/* Referral Badge */}
         {referralCode && (
-          <div className="bg-gradient-wealth text-white px-4 py-3 rounded-lg shadow-elegant text-center animate-in fade-in slide-in-from-top-2 duration-500">
+          <div className="bg-primary text-primary-foreground px-4 py-3 rounded-lg text-center">
             <p className="text-sm font-medium">
-              🎉 You've been invited! Sign up to help your friend unlock rewards.
+              A friend invited you. Signing up unlocks a reward for them.
             </p>
           </div>
         )}
@@ -265,24 +253,37 @@ const Auth = () => {
         <Card className="w-full shadow-elegant border-border">
           <CardHeader className="space-y-1 text-center">
             <div className="flex justify-center mb-4">
-              <div className="p-3 bg-gradient-primary rounded-2xl shadow-glow">
+              <div className="p-3 bg-primary rounded-xl">
                 <Wallet className="h-8 w-8 text-primary-foreground" />
               </div>
             </div>
-            <div className="flex justify-center mb-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-wealth text-white text-xs font-semibold shadow-glow">
-                <TrendingUp className="h-3 w-3" />
-                <span>Quant Backed</span>
-              </div>
-            </div>
-            <h1 className="text-3xl font-bold bg-gradient-primary bg-clip-text text-transparent">
-              Personal Finance Tracker - Know Your Net Worth
+            <h1 className="text-2xl font-semibold text-foreground">
+              {recoveringPassword ? "Set a new password" : "MyFinanceTracker"}
             </h1>
             <CardDescription className="text-base">
-              Stop juggling apps. See all your money in one place—instantly.
+              Track your accounts and goals, and see the chance you reach each goal by its date.
             </CardDescription>
           </CardHeader>
           <CardContent>
+          {recoveringPassword ? (
+            <form onSubmit={handleSetNewPassword} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="new-password">New password</Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading ? "Saving..." : "Set new password"}
+              </Button>
+            </form>
+          ) : (
           <Tabs defaultValue="signin" className="w-full">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="signin">Sign In</TabsTrigger>
@@ -409,60 +410,31 @@ const Auth = () => {
               </form>
             </TabsContent>
           </Tabs>
+          )}
+          {!recoveringPassword && oauthProviders.length > 0 && (
+            <div className="mt-6 space-y-3">
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                or continue with
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              {oauthProviders.map((p) => (
+                <Button
+                  key={p.id}
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={oauthLoading !== null}
+                  onClick={() => handleOAuth(p.id)}
+                >
+                  {oauthLoading === p.id ? `Opening ${p.label}…` : `Continue with ${p.label}`}
+                </Button>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Testimonials Section - Below Auth */}
-      <div className="space-y-4 animate-fade-in">
-        <div className="text-center space-y-1">
-          <h3 className="text-xl font-semibold bg-gradient-primary bg-clip-text text-transparent">
-            Trusted by users
-          </h3>
-          <p className="text-sm text-muted-foreground">
-            Real experiences from our community
-          </p>
-        </div>
-
-        <div className="relative">
-          <Card className="shadow-md border-border/50 overflow-hidden">
-            <CardContent className="pt-4 pb-4">
-              <div key={currentTestimonial} className="animate-in fade-in slide-in-from-bottom-2 duration-500">
-                <div className="flex gap-1 mb-2">
-                  {[...Array(testimonials[currentTestimonial].rating)].map((_, i) => (
-                    <Star key={i} className="h-3 w-3 fill-yellow-400 text-yellow-400" />
-                  ))}
-                </div>
-                <div className="relative">
-                  <Quote className="absolute -top-1 -left-1 h-5 w-5 text-muted-foreground/20" />
-                  <p className="text-sm text-foreground/90 leading-relaxed pl-4 min-h-[60px]">
-                    {testimonials[currentTestimonial].content}
-                  </p>
-                </div>
-                <div className="mt-3 pt-3 border-t border-border/50">
-                  <p className="font-semibold text-sm">{testimonials[currentTestimonial].name}</p>
-                  <p className="text-xs text-muted-foreground">{testimonials[currentTestimonial].role}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          
-          {/* Pagination dots */}
-          <div className="flex justify-center gap-2 mt-3">
-            {testimonials.map((_, index) => (
-              <button
-                key={index}
-                onClick={() => setCurrentTestimonial(index)}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  index === currentTestimonial 
-                    ? 'w-6 bg-primary' 
-                    : 'w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/50'
-                }`}
-                aria-label={`Go to testimonial ${index + 1}`}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
       </div>
     </div>
   );

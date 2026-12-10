@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import ErrorBoundary from "./components/ErrorBoundary.tsx";
 import "./index.css";
+import { RECOVERY_FLAG } from "./lib/site";
 
 const initializeDarkMode = () => {
   const savedPreference = localStorage.getItem("darkMode");
@@ -107,17 +108,21 @@ async function registerPwaBackgroundFeatures() {
     return;
   }
 
-  const registration = await navigator.serviceWorker.ready;
+  // Background/periodic sync are not in the DOM lib typings yet.
+  const registration = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
+    sync?: { register: (tag: string) => Promise<void> };
+    periodicSync?: { register: (tag: string, options: { minInterval: number }) => Promise<void> };
+  };
 
   if ("sync" in registration) {
-    await registration.sync.register(backgroundSyncTag).catch((error) => {
+    await registration.sync?.register(backgroundSyncTag).catch((error) => {
       console.warn("Background sync registration failed:", error);
     });
   }
 
   if ("periodicSync" in registration) {
     await registration.periodicSync
-      .register(periodicSyncTag, { minInterval: 6 * 60 * 60 * 1000 })
+      ?.register(periodicSyncTag, { minInterval: 6 * 60 * 60 * 1000 })
       .catch((error) => {
         console.warn("Periodic background sync registration failed:", error);
       });
@@ -218,6 +223,18 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
     window.dispatchEvent(new CustomEvent("mft:pwa-refresh", { detail: event.data }));
   }
 });
+
+// A reset link can land on any page (Supabase falls back to the Site URL root), and the
+// Supabase client clears the #...type=recovery hash once it signs the user in. Remember the
+// recovery for this tab and open /auth, where the set-new-password form lives.
+// Expired or invalid links come back as #error_code=...; /auth shows that message too.
+const authHash = window.location.hash;
+if (authHash.includes("type=recovery") || authHash.includes("error_code=")) {
+  if (authHash.includes("type=recovery")) sessionStorage.setItem(RECOVERY_FLAG, "1");
+  if (!window.location.pathname.endsWith("/auth")) {
+    window.history.replaceState(null, "", `${import.meta.env.BASE_URL}auth${window.location.hash}`);
+  }
+}
 
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary>
