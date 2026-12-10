@@ -1,5 +1,8 @@
 export const SITE_NAME = "MyFinanceTracker";
 
+// sessionStorage key: this tab opened a password-reset link (set in main.tsx).
+export const RECOVERY_FLAG = "mft:password-recovery";
+
 const normalizeSiteUrl = (raw: string) => raw.replace(/\/$/, "");
 
 export const SITE_URL = normalizeSiteUrl(

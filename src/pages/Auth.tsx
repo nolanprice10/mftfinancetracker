@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Wallet } from "lucide-react";
 import { SEO } from "@/components/SEO";
+import { RECOVERY_FLAG, SITE_URL } from "@/lib/site";
 import { OAUTH_PROVIDERS, enabledProviders, oauthErrorFromUrl, type OAuthProviderId } from "@/lib/oauth";
 
 const buildAppRedirectUrl = (path: string) => {
@@ -16,7 +17,9 @@ const buildAppRedirectUrl = (path: string) => {
   const normalizedBasePath = basePath.endsWith("/") ? basePath : `${basePath}/`;
   const normalizedPath = path.replace(/^\/+/, "");
 
-  return new URL(`${normalizedBasePath}${normalizedPath}`, window.location.origin).toString();
+  // Emails and OAuth always return to the real domain, not whichever host sent them.
+  const origin = import.meta.env.DEV ? window.location.origin : SITE_URL;
+  return new URL(`${normalizedBasePath}${normalizedPath}`, origin).toString();
 };
 
 const Auth = () => {
@@ -31,7 +34,7 @@ const Auth = () => {
   const [referralCode, setReferralCode] = useState<string | null>(null);
 
   const [recoveringPassword, setRecoveringPassword] = useState(
-    () => typeof window !== "undefined" && window.location.hash.includes("type=recovery"),
+    () => typeof window !== "undefined" && sessionStorage.getItem(RECOVERY_FLAG) === "1",
   );
   const [newPassword, setNewPassword] = useState("");
   const [oauthProviders, setOauthProviders] = useState<(typeof OAUTH_PROVIDERS)[number][]>([]);
@@ -85,7 +88,7 @@ const Auth = () => {
     }
 
     // A password-reset link signs the user in; keep them here until they set a new password.
-    const isRecoveryLink = () => window.location.hash.includes("type=recovery");
+    const isRecoveryLink = () => sessionStorage.getItem(RECOVERY_FLAG) === "1";
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         if (event === "PASSWORD_RECOVERY") {
@@ -190,6 +193,7 @@ const Auth = () => {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
       toast.success("Password updated.");
+      sessionStorage.removeItem(RECOVERY_FLAG);
       setRecoveringPassword(false);
       setNewPassword("");
       window.history.replaceState(null, "", window.location.pathname);
