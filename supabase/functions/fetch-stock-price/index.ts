@@ -66,7 +66,13 @@ Deno.serve(async (req) => {
     return json(req, { success: false, error: 'Method not allowed' }, 405)
   }
 
-  const retryAfter = consumeRateLimit(requesterKey(req))
+  // verify_jwt also accepts the public anon key, which has no user; only signed-in users may call.
+  const requester = requesterKey(req)
+  if (requester === 'anonymous') {
+    return json(req, { success: false, error: 'Sign in required' }, 401)
+  }
+
+  const retryAfter = consumeRateLimit(requester)
   if (retryAfter) {
     return json(req, { success: false, error: `Rate limit exceeded. Retry in ${retryAfter}s.` }, 429, {
       'Retry-After': String(retryAfter),
