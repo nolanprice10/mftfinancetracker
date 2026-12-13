@@ -79,20 +79,14 @@ export const TransferDialog = ({ open, onOpenChange, accounts, onTransferComplet
         return;
       }
 
-      // Update account balances only (no transactions created)
-      const { error: fromAccountError } = await supabase
-        .from("accounts")
-        .update({ balance: fromAccount!.balance - transferAmount })
-        .eq("id", fromAccountId);
+      // One server-side transaction: both balances change or neither does.
+      const { error: transferError } = await supabase.rpc("transfer_between_accounts", {
+        p_from: fromAccountId,
+        p_to: toAccountId,
+        p_amount: transferAmount,
+      });
 
-      if (fromAccountError) throw fromAccountError;
-
-      const { error: toAccountError } = await supabase
-        .from("accounts")
-        .update({ balance: toAccount!.balance + transferAmount })
-        .eq("id", toAccountId);
-
-      if (toAccountError) throw toAccountError;
+      if (transferError) throw transferError;
 
       toast.success("Transfer completed successfully");
       onOpenChange(false);

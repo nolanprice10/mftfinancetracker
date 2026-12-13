@@ -100,7 +100,7 @@ export const AddFundsDialog = ({ open, onOpenChange, investment, accounts, onCom
       }
 
       // Calculate new values
-      let newCurrentValue = investment.current_value + addAmount;
+      const newCurrentValue = investment.current_value + addAmount;
       let newShares = investment.shares_owned;
       
       if (isCryptoOrStock && investment.purchase_price_per_share) {

@@ -65,7 +65,11 @@ const Layout = ({ children }: LayoutProps) => {
   ];
 
   if (!session) {
-    return null;
+    return (
+      <div role="status" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    );
   }
 
   return (

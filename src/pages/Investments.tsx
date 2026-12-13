@@ -387,35 +387,17 @@ const Investments = () => {
   };
 
   const fetchYahooChart = async (ticker: string, range: string, interval: string) => {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Yahoo response ${response.status}`);
+    // Browsers can't call Yahoo directly (no CORS), so quotes go through the edge function.
+    const { data, error } = await supabase.functions.invoke("fetch-stock-price", {
+      body: { ticker, range, interval },
+    });
+    if (error || !data?.success) {
+      throw new Error(data?.error || error?.message || "Price not found");
     }
-    const data = await response.json();
-    const result = data?.chart?.result?.[0];
-    const meta = result?.meta;
-    if (!result || !meta?.regularMarketPrice) {
-      throw new Error("Price not found");
-    }
-
-    const price = Number(meta.regularMarketPrice);
-    const previousClose = meta.chartPreviousClose;
-    const change24h = previousClose ? ((price - previousClose) / previousClose) * 100 : 0;
-    const timestamps = result.timestamp || [];
-    const prices = result.indicators?.quote?.[0]?.close || [];
-    const history = timestamps
-      .map((ts: number, idx: number) => ({
-        date: new Date(ts * 1000).toISOString(),
-        price: prices[idx] != null ? Number(prices[idx].toFixed(2)) : null,
-      }))
-      .filter((point: { price: number | null }) => point.price !== null)
-      .sort((a: { date: string }, b: { date: string }) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
     return {
-      price: Number(price.toFixed(2)),
-      change24h: Number(change24h.toFixed(2)),
-      history,
+      price: Number(data.price),
+      change24h: Number(data.change24h) || 0,
+      history: Array.isArray(data.history) ? data.history : [],
     };
   };
   
@@ -441,12 +423,15 @@ const Investments = () => {
   const priceFetchRateLimiter = useMemo(() => createInMemoryRateLimiter(8, 15000), []);
   const refreshRateLimiter = useMemo(() => createInMemoryRateLimiter(2, 10000), []);
 
+  // The interval below is created once; it calls the latest refreshPrices through this ref so it
+  // sees current holdings instead of the empty list from the first render.
+  const refreshPricesRef = useRef<() => Promise<void>>();
+
   useEffect(() => {
     fetchInvestments();
     fetchUserAge();
-    // Auto-refresh prices every 60 seconds for real-time updates (reduced from 5s for API rate limits)
     const interval = setInterval(() => {
-      refreshPrices();
+      if (!document.hidden) refreshPricesRef.current?.();
     }, 60000);
     return () => clearInterval(interval);
   }, []);
@@ -603,6 +588,8 @@ const Investments = () => {
     setRefreshing(false);
   };
 
+  refreshPricesRef.current = refreshPrices;
+
   // Handle input changes without losing focus
   const handleInputChange = (field: keyof typeof formData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -705,7 +692,7 @@ const Investments = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 
@@ -775,7 +762,7 @@ const Investments = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 
@@ -1387,7 +1374,7 @@ const Investments = () => {
     let expectedDrawdown: string;
 
     // Generate volatility-specific recommendations
-    const volRecommendations = [];
+    const volRecommendations: string[] = [];
     if (extremeVolAllocation > 20) {
       volRecommendations.push(`⚠️ ${extremeVolAllocation.toFixed(0)}% in extreme volatility assets (crypto) - very risky`);
     }
@@ -1552,7 +1539,7 @@ const Investments = () => {
     <Layout>
       <SEO 
         title="Investment Portfolio"
-        description="Track your investment portfolio with institutional-grade analytics. Monitor stocks, bonds, ETFs, and retirement accounts with real-time performance metrics and projections."
+        description="Track stocks, ETFs, crypto and retirement accounts, with prices from Yahoo Finance and growth projections."
         canonicalUrl="/investments"
       />
       <div className="p-8 space-y-6 animate-luxe-fade-in">
@@ -1636,6 +1623,7 @@ const Investments = () => {
                   onSubmit={handleSubmit}
                   buttonText="Add Investment"
                   submitting={submitting}
+                  formMode="add"
                 />
               </DialogContent>
             </Dialog>

@@ -10,6 +10,7 @@ import { getBestTransferRecommendation } from "@/lib/transferRecommendation";
 import { parseDateOnlyString } from "@/lib/date";
 
 type RiskProfileType = "conservative" | "moderate" | "aggressive";
+type Tip = { title: string; description: string; savings?: string };
 type AssetClass = "equity_us" | "equity_intl" | "bonds" | "real_assets" | "alternatives" | "cash" | "other";
 type ThemeExposure =
   | "technology"
@@ -410,17 +411,18 @@ const Recommendations = () => {
       const profile = profileRes.data;
 
       // Calculate age from birthday
-      let age = null;
-      let yearsToRetirement = null;
+      let age: number | null = null;
+      let yearsToRetirement: number | null = null;
       if (profile?.birthday) {
         const today = new Date();
         const birthDate = new Date(profile.birthday);
-        age = today.getFullYear() - birthDate.getFullYear();
+        let years = today.getFullYear() - birthDate.getFullYear();
         const monthDiff = today.getMonth() - birthDate.getMonth();
         if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-          age--;
+          years--;
         }
-        yearsToRetirement = Math.max(0, 65 - age);
+        age = years;
+        yearsToRetirement = Math.max(0, 65 - years);
       }
 
       const generatedRecs: any[] = [];
@@ -439,16 +441,8 @@ const Recommendations = () => {
         return daysAgo <= 90;
       });
 
-      const isIncomeLikeTransaction = (tx: any) => {
-        const normalizedType = String(tx.type || "").toLowerCase().trim();
-        if (normalizedType === "income") return true;
-        if (normalizedType === "transfer") {
-          const categoryText = String(tx.category || "").toLowerCase().trim();
-          const looksOutgoingTransfer = /(transfer out|outgoing|withdraw|withdrawal|payment|debit|sent)/.test(categoryText);
-          return !looksOutgoingTransfer;
-        }
-        return false;
-      };
+      // Transfers between the user's own accounts are not income.
+      const isIncomeLikeTransaction = (tx: any) => String(tx.type || "").toLowerCase().trim() === "income";
 
       const monthlyIncome = monthlyTransactions.filter(isIncomeLikeTransaction).reduce((sum, t) => sum + Math.abs(Number(t.amount) || 0), 0);
       const monthlyExpenses = monthlyTransactions.filter(t => t.type === "expense").reduce((sum, t) => sum + Number(t.amount), 0);
@@ -457,7 +451,7 @@ const Recommendations = () => {
       // Low balance alert with age-specific advice
       if (totalBalance < avgMonthlyExpenses * 0.5 && avgMonthlyExpenses > 0) {
         const targetBuffer = avgMonthlyExpenses * 3;
-        let ageSpecificAdvice = [];
+        let ageSpecificAdvice: Tip[] = [];
         
         if (age && age < 25) {
           ageSpecificAdvice = [
@@ -515,7 +509,7 @@ const Recommendations = () => {
           if (pct > 20) {
             const savingsAmount = (amount * 0.2).toFixed(0);
             
-            let incomeBasedTips = [];
+            let incomeBasedTips: Tip[] = [];
             if (monthlyIncome < 3000) {
               incomeBasedTips = [
                 { title: "Every dollar counts", description: `At $${monthlyIncome.toFixed(0)}/mo income, cutting $${savingsAmount} = ${((parseFloat(savingsAmount) / monthlyIncome) * 100).toFixed(0)}% income boost`, savings: `$${savingsAmount}/mo` },
@@ -795,7 +789,7 @@ const Recommendations = () => {
         const recommendedContribution = Math.min(monthlyIncome * 0.15, Math.max(monthlyIncome * 0.10, 200));
         
         // Detailed age and income-based recommendations
-        let investmentStrategy = {
+        const investmentStrategy = {
           accountTypes: [] as string[],
           allocations: "",
           specificFunds: [] as string[],
@@ -906,7 +900,7 @@ const Recommendations = () => {
       if (monthlyIncome > 0 && monthlyIncome < 10000) {
         const targetExtra = monthlyIncome < 3000 ? Math.min(monthlyIncome * 0.50, 1000) : Math.min(monthlyIncome * 0.25, 2000);
         
-        let incomeStrategies = [];
+        let incomeStrategies: Tip[] = [];
         
         if (age && age < 25) {
           incomeStrategies = [

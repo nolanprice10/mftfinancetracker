@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -6,16 +7,24 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
-import Dashboard from "./pages/Dashboard";
-import Transactions from "./pages/Transactions";
-import Accounts from "./pages/Accounts";
-import Goals from "./pages/Goals";
-import Investments from "./pages/Investments";
-import Recommendations from "./pages/Recommendations";
-import Settings from "./pages/Settings";
-import Risk from "./pages/Risk";
-import Compare from "./pages/Compare";
 import NotFound from "./pages/NotFound";
+
+// Signed-in pages load on demand so the landing page doesn't ship the whole app.
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Transactions = lazy(() => import("./pages/Transactions"));
+const Accounts = lazy(() => import("./pages/Accounts"));
+const Goals = lazy(() => import("./pages/Goals"));
+const Investments = lazy(() => import("./pages/Investments"));
+const Recommendations = lazy(() => import("./pages/Recommendations"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Risk = lazy(() => import("./pages/Risk"));
+const Compare = lazy(() => import("./pages/Compare"));
+
+const PageLoading = () => (
+  <div role="status" aria-live="polite" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">
+    Loading…
+  </div>
+);
 import ErrorBoundary from "./components/ErrorBoundary";
 
 const queryClient = new QueryClient();
@@ -39,6 +48,7 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter basename={routerBasename}>
+            <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/auth" element={<Auth />} />
@@ -53,6 +63,7 @@ const App = () => (
               <Route path="/compare" element={<Compare />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </Suspense>
           </BrowserRouter>
         </ErrorBoundary>
       </TooltipProvider>

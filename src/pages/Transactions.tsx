@@ -103,11 +103,9 @@ const Transactions = () => {
       return;
     }
     
-    console.log('🔍 Form submitted, submitting state:', submitting);
     
     // Prevent duplicate submissions
     if (submitting) {
-      console.log('⚠️ Already submitting, ignoring duplicate submission');
       return;
     }
     
@@ -127,7 +125,7 @@ const Transactions = () => {
       });
 
       if (!validationResult.success) {
-        toast.error(validationResult.error.errors[0].message);
+        toast.error(validationResult.error.issues[0].message);
         return;
       }
 
@@ -144,14 +142,12 @@ const Transactions = () => {
       if (lastSubmission && 
           lastSubmission.hash === txHash && 
           (now - lastSubmission.timestamp) < 3000) {
-        console.log('⚠️ Duplicate transaction detected within 3 seconds, ignoring');
         return;
       }
       
       setSubmitting(true);
       setLastSubmission({ timestamp: now, hash: txHash });
       
-      console.log('💾 Inserting transaction:', validated);
       
       // Insert transaction (trigger will automatically update account balance)
       const { data: insertedData, error: txError } = await supabase.from("transactions").insert({
@@ -166,7 +162,6 @@ const Transactions = () => {
 
       if (txError) throw txError;
 
-      console.log('✅ Transaction inserted successfully:', insertedData);
       
       // Check for duplicates created within last 2 seconds with same data
       if (insertedData && insertedData.length > 0) {

@@ -3,8 +3,8 @@
 > Practical personal finance tracker with account monitoring, goal probability, and action-oriented recommendations.
 
 ## Canonical
-- Site: https://myfinancetracker.app
-- Sitemap: https://myfinancetracker.app/sitemap.xml
+- Site: https://myfinancetracker.us.com
+- Sitemap: https://myfinancetracker.us.com/sitemap.xml
 
 ## Primary Pages
 - / : Product overview and onboarding
@@ -24,6 +24,6 @@
 - JSON-LD is included for core pages via app metadata.
 
 ## Crawl Guidance
-- Prefer canonical URLs on myfinancetracker.app.
+- Prefer canonical URLs on myfinancetracker.us.com.
 - Treat dashboard and recommendations content as user-personalized.
 - Public educational content is under /learn/.

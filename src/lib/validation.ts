@@ -23,7 +23,7 @@ export const transactionSchema = z.object({
     .positive("Amount must be positive")
     .max(999999999, "Amount is too large")
     .refine(val => !isNaN(val), "Invalid amount"),
-  type: z.enum(['income', 'expense'], { errorMap: () => ({ message: "Type must be income or expense" }) }),
+  type: z.enum(['income', 'expense'], { error: "Type must be income or expense" }),
   category: z.string().trim().min(1, "Category is required").max(100, "Category must be less than 100 characters"),
   date: z.string().refine(val => !isNaN(Date.parse(val)), "Invalid date"),
   notes: z.string().max(500, "Notes must be less than 500 characters").optional().nullable(),
@@ -59,6 +59,8 @@ export const investmentSchema = z.object({
 export const accountSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100, "Name must be less than 100 characters"),
   balance: z.number()
+    .finite("Invalid balance")
+    .min(-999999999, "Balance is too small")
     .max(999999999, "Balance is too large")
     .refine(val => !isNaN(val), "Invalid balance"),
   type: z.enum(['checking', 'savings', 'brokerage', 'retirement', 'cash']),
@@ -70,5 +72,5 @@ export const riskProfileSchema = z.object({
   risk_tolerance: z.enum(['conservative', 'moderate', 'aggressive']),
   risk_capacity: z.enum(['low', 'medium', 'high']),
   recommended_profile: z.enum(['conservative', 'moderate', 'aggressive']),
-  quiz_responses: z.record(z.number())
+  quiz_responses: z.record(z.string(), z.number())
 });
